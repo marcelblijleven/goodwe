@@ -18,6 +18,7 @@ class EtMock(TestCase, ET):
         self.sensor_map = {s.id_: s for s in self.sensors()}
         self._mock_responses = {}
         self._list_of_requests = []
+        self.mock_response(self._READ_DEVICE_MODEL, ILLEGAL_DATA_ADDRESS)
 
     def mock_response(self, command: ProtocolCommand, filename: str):
         self._mock_responses[command] = filename
@@ -869,6 +870,61 @@ class GW6000_ES_20_Test(EtMock):
         self.assertEqual(264, self.arm_svn_version)
         self.assertEqual("ffffffffffffffffffffffff", self.firmware)
         self.assertEqual("02020-05-S01", self.arm_firmware)
+
+
+class GW10K_ES_C10_Test(EtMock):
+
+    def __init__(self, methodName="runTest"):
+        EtMock.__init__(self, methodName)
+        self.mock_response(
+            self._READ_DEVICE_VERSION_INFO, "GW10K-ES-C10_device_info.hex"
+        )
+
+    def test_GW10K_ES_C10_device_info(self):
+        self.mock_response(self._READ_DEVICE_MODEL, "GW10K-ES-C10_device_model.hex")
+        self.loop.run_until_complete(self.read_device_info())
+        self.assertEqual("GW10K-ES-C10", self.model_name)
+        self.assertEqual("5010KESC00AA0000", self.serial_number)
+        self.assertEqual(11000, self.rated_power)
+        self.assertEqual(121, self.modbus_version)
+        self.assertEqual(0, self.ac_output_type)
+        self.assertEqual(7, self.dsp1_version)
+        self.assertEqual(7, self.dsp2_version)
+        self.assertEqual(6540, self.dsp_svn_version)
+        self.assertEqual(17, self.arm_version)
+        self.assertEqual(520, self.arm_svn_version)
+        self.assertEqual("04070-07-S65", self.firmware)
+        self.assertEqual("02120-17-S01", self.arm_firmware)
+
+    def test_GW10K_ES_C10_device_info_ff_padded_model_name(self):
+        self.mock_response(self._READ_DEVICE_MODEL, "ff_padded_device_model.hex")
+        self.loop.run_until_complete(self.read_device_info())
+        self.assertEqual("GW10K-ES-C10", self.model_name)
+
+    def test_GW10K_ES_C10_device_info_model_name_not_supported(self):
+        self.mock_response(self._READ_DEVICE_MODEL, ILLEGAL_DATA_ADDRESS)
+        self.loop.run_until_complete(self.read_device_info())
+        self.assertEqual("GW6000ES20", self.model_name)
+
+    def test_GW10K_ES_C10_device_info_model_name_no_response(self):
+        self.mock_response(self._READ_DEVICE_MODEL, "NO RESPONSE")
+        self.loop.run_until_complete(self.read_device_info())
+        self.assertEqual("GW6000ES20", self.model_name)
+
+    def test_GW10K_ES_C10_device_info_empty_model_name(self):
+        self.mock_response(self._READ_DEVICE_MODEL, "empty_device_model.hex")
+        self.loop.run_until_complete(self.read_device_info())
+        self.assertEqual("GW6000ES20", self.model_name)
+
+    def test_GW10K_ES_C10_device_info_short_model_name(self):
+        self.mock_response(self._READ_DEVICE_MODEL, "short_device_model.hex")
+        self.loop.run_until_complete(self.read_device_info())
+        self.assertEqual("GW6000ES20", self.model_name)
+
+    def test_GW10K_ES_C10_device_info_unset_model_name(self):
+        self.mock_response(self._READ_DEVICE_MODEL, "unset_device_model.hex")
+        self.loop.run_until_complete(self.read_device_info())
+        self.assertEqual("GW6000ES20", self.model_name)
 
 
 class GW20K_ET_Test(EtMock):

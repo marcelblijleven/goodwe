@@ -700,6 +700,7 @@ class ET(Inverter):
         self._READ_DEVICE_VERSION_INFO: ProtocolCommand = self._read_command(
             0x88B8, 0x0021
         )
+        self._READ_DEVICE_MODEL: ProtocolCommand = self._read_command(0xB04E, 0x0010)
         self._READ_RUNNING_DATA: ProtocolCommand = self._read_command(0x891C, 0x007D)
         self._READ_METER_DATA: ProtocolCommand = self._read_command(0x8CA0, 0x2D)
         self._READ_METER_DATA_EXTENDED: ProtocolCommand = self._read_command(
@@ -743,6 +744,26 @@ class ET(Inverter):
         """Filter to exclude extended meter sensors"""
         return s.offset < 36058
 
+    async def _read_extended_model_name(self) -> str | None:
+        """Read the optional extended model name"""
+        try:
+            response = await self._read_from_socket(self._READ_DEVICE_MODEL)
+        except (RequestRejectedException, RequestFailedException):
+            logger.debug("Extended model name not available, using legacy model name.")
+            return None
+        # Modbus registers from 45134 - 45149
+        # ASCII string terminated by NUL or by non-ASCII (0xFF) padding
+        data = response.response_data()
+        for i, value in enumerate(data):
+            if not 0 < value < 0x80:
+                data = data[:i]
+                break
+        model_name = data.decode("ascii").strip()
+        
+        if len(model_name) <= 2:
+            return None
+        return model_name
+
     async def read_device_info(self):
         response = await self._read_from_socket(self._READ_DEVICE_VERSION_INFO)
         response = response.response_data()
@@ -752,14 +773,16 @@ class ET(Inverter):
         self.ac_output_type = read_unsigned_int(
             response, 4
         )  # 0: 1-phase, 1: 3-phase (4 wire), 2: 3-phase (3 wire)
-        self.serial_number = self._decode(response[6:22])  # 35003 - 350010
-        self.model_name = self._decode(response[22:32])  # 35011 - 35015
+        self.serial_number = self._decode(response[6:22])  # 35003 - 35010
+        self.model_name = await self._read_extended_model_name() or self._decode(
+            response[22:32]
+        )  # 35011 - 35015
         self.dsp1_version = read_unsigned_int(response, 32)  # 35016
         self.dsp2_version = read_unsigned_int(response, 34)  # 35017
         self.dsp_svn_version = read_unsigned_int(response, 36)  # 35018
         self.arm_version = read_unsigned_int(response, 38)  # 35019
         self.arm_svn_version = read_unsigned_int(response, 40)  # 35020
-        self.firmware = self._decode(response[42:54])  # 35021 - 35027
+        self.firmware = self._decode(response[42:54])  # 35021 - 35026
         self.arm_firmware = self._decode(response[54:66])  # 35027 - 35032
 
         if not is_4_mppt(self) and self.rated_power < 15000:
