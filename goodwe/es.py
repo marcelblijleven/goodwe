@@ -369,10 +369,26 @@ class ES(Inverter):
                 await self._read_from_socket(
                     self._write_multi_command(setting.offset, raw_value)
                 )
+            elif self._needs_single_register_writes():
+                await self._write_aa55_registers(setting.offset, raw_value)
             else:
                 await self._read_from_socket(
                     Aa55WriteMultiCommand(setting.offset, raw_value)
                 )
+
+    def _needs_single_register_writes(self) -> bool:
+        """BP-series inverters reject AA55 multi-register writes."""
+        return "BPS" in self.serial_number or "BPU" in self.serial_number
+
+    async def _write_aa55_registers(self, offset: int, raw_value: bytes) -> None:
+        """Write consecutive AA55 registers individually."""
+        for i in range(0, len(raw_value), 2):
+            register_value = int.from_bytes(
+                raw_value[i : i + 2], byteorder="big", signed=False
+            )
+            await self._read_from_socket(
+                Aa55WriteCommand(offset + i // 2, register_value)
+            )
 
     async def read_settings_data(self) -> dict[str, Any]:
         response = await self._read_from_socket(self._READ_DEVICE_SETTINGS_DATA)
