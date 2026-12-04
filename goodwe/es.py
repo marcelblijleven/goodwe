@@ -26,6 +26,12 @@ class ES(Inverter):
     _READ_DEVICE_RUNNING_DATA: ProtocolCommand = Aa55ProtocolCommand("010600", "0186")
     _READ_DEVICE_SETTINGS_DATA: ProtocolCommand = Aa55ProtocolCommand("010900", "0189")
 
+    # BP-series firmware acknowledges but silently ignores export limits of 5000 W
+    # or more, so 4999 W is the highest value that can actually be applied.
+    _BP_MAX_EXPORT_LIMIT = 4999
+    # The rated output of the BP series, reported to users in place of 4999 W.
+    _BP_NOMINAL_EXPORT_LIMIT = 5000
+
     __sensors: tuple[Sensor, ...] = (
         Voltage("vpv1", 0, "PV1 Voltage", Kind.PV),  # modbus 0x500
         Current("ipv1", 2, "PV1 Current", Kind.PV),
@@ -257,6 +263,10 @@ class ES(Inverter):
             return self.dsp1_version >= 10
         return False
 
+    def _is_bp_series(self) -> bool:
+        """BP-series inverters have BPS or BPU in their serial number."""
+        return "BPS" in self.serial_number or "BPU" in self.serial_number
+
     async def read_device_info(self):
         response = await self._read_from_socket(self._READ_DEVICE_VERSION_INFO)
         response = response.response_data()
@@ -377,6 +387,12 @@ class ES(Inverter):
     async def read_settings_data(self) -> dict[str, Any]:
         response = await self._read_from_socket(self._READ_DEVICE_SETTINGS_DATA)
         data = self._map_response(response, self.settings())
+        if (
+            self._is_bp_series()
+            and data.get("grid_export_limit") == self._BP_MAX_EXPORT_LIMIT
+        ):
+            # BP-series stores its 5000 W maximum as 4999 W, report the nominal value
+            data["grid_export_limit"] = self._BP_NOMINAL_EXPORT_LIMIT
         return data
 
     async def get_grid_export_limit(self) -> int:
@@ -384,6 +400,21 @@ class ES(Inverter):
 
     async def set_grid_export_limit(self, export_limit: int) -> None:
         if export_limit >= 0:
+            if self._is_bp_series() and export_limit > self._BP_MAX_EXPORT_LIMIT:
+                # The inverter acknowledges but ignores limits of 5000 W or more
+                if export_limit > self._BP_NOMINAL_EXPORT_LIMIT:
+                    logger.warning(
+                        "BP series inverters only accept export limits up to 4999 W; "
+                        "requested %d W, setting 4999 W.",
+                        export_limit,
+                    )
+                else:
+                    logger.debug(
+                        "BP series inverters ignore an export limit of %d W, "
+                        "setting 4999 W.",
+                        export_limit,
+                    )
+                export_limit = self._BP_MAX_EXPORT_LIMIT
             await self._read_from_socket(
                 Aa55ProtocolCommand(f"033502{export_limit:04x}", "03b5")
             )
