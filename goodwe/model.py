@@ -32,6 +32,7 @@ PLATFORM_745_HV_MODELS = (
     "URB",
     "EBR",
     "NAH",  # ESA/EHA-G20
+    "NBG",  # ESA/ETA-G20 (three phase, e.g. GW25K-ETA-G20)
 )
 PLATFORM_753_MODELS = ("AES", "HHI", "ABP", "EHB", "HSB", "HUA", "CUA")
 
