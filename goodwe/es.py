@@ -408,6 +408,13 @@ class ES(Inverter):
             return None
         if OperationMode.ECO != mode:
             return mode
+        if self._uses_battery_windows():
+            windows = await self._read_battery_windows()
+            if windows["charge"][0:4] == (0, 0, 23, 59) and windows["charge"][4] > 0:
+                return OperationMode.ECO_CHARGE
+            if windows["discharge"][0:4] == (0, 0, 23, 59) and windows["discharge"][4] > 0:
+                return OperationMode.ECO_DISCHARGE
+            return OperationMode.ECO
         eco_mode = await self.read_setting("eco_mode_1")
         if eco_mode.is_eco_charge_mode():
             return OperationMode.ECO_CHARGE
@@ -436,6 +443,9 @@ class ES(Inverter):
                 raise ValueError()
             if eco_mode_soc < 0 or eco_mode_soc > 100:
                 raise ValueError()
+            if self._uses_battery_windows():
+                await self._set_eco_battery_window(operation_mode, eco_mode_power)
+                return
             eco_mode: EcoMode | Sensor = self._settings.get("eco_mode_1")
             await self._read_setting(eco_mode)
             if operation_mode == OperationMode.ECO_CHARGE:
@@ -516,6 +526,47 @@ class ES(Inverter):
     async def _set_eco_mode(self) -> None:
         await self._set_offgrid_work_mode(0)
         await self._set_work_mode(OperationMode.ECO)
+
+    def _uses_battery_windows(self) -> bool:
+        """Inverters with ARM firmware < 7 (e.g. GW5000S-BP, firmware 05053) ignore the
+        eco mode group registers (0x701..). Their Eco charge / discharge slot is the
+        battery charge / discharge window set by the 0x2C / 0x2D commands, which is
+        what the SolarGo app writes on these models.
+        Limited to the BP family for now, as that is the only model confirmed."""
+        is_bp = "-BP" in self.model_name or "BPS" in self.serial_number or "BPU" in self.serial_number
+        return is_bp and self.arm_version < 7
+
+    async def _read_battery_windows(self) -> dict[str, tuple[int, int, int, int, int]]:
+        """Read the charge and discharge windows (start h, start m, end h, end m, power %)
+        from the first 12 bytes of the settings data."""
+        response = await self._read_from_socket(self._READ_DEVICE_SETTINGS_DATA)
+        data = response.response_data()
+        return {
+            "charge": (data[0], data[1], data[2], data[3], int.from_bytes(data[4:6], "big")),
+            "discharge": (data[6], data[7], data[8], data[9], int.from_bytes(data[10:12], "big")),
+        }
+
+    async def _set_eco_battery_window(self, operation_mode: OperationMode, eco_mode_power: int) -> None:
+        """Emulate eco charge / discharge with an all-day battery window, the same command
+        sequence SolarGo sends: charge window, discharge window, work mode Eco, apply.
+        The other window is disabled (00:00-00:00) but keeps its power value, because the
+        discharge power % also acts as the inverter's general discharge power limit.
+        The windows have no target SoC, so eco_mode_soc is not used."""
+        windows = await self._read_battery_windows()
+        if operation_mode == OperationMode.ECO_CHARGE:
+            await self._set_limit_power_for_charge(0, 0, 23, 59, eco_mode_power)
+            await self._set_limit_power_for_discharge(0, 0, 0, 0, windows["discharge"][4])
+        else:
+            await self._set_limit_power_for_charge(0, 0, 0, 0, windows["charge"][4])
+            await self._set_limit_power_for_discharge(0, 0, 23, 59, eco_mode_power)
+        await self._set_work_mode(OperationMode.ECO)
+        await self._apply_settings()
+
+    async def _apply_settings(self) -> None:
+        """Command 0x1D, sent by SolarGo after changing the battery windows. The inverter
+        acknowledges it and its battery control pauses for about a minute.
+        (Same command as _reset_inverter.)"""
+        await self._read_from_socket(Aa55ProtocolCommand("031d00", "039d"))
 
     async def _clear_battery_mode_param(self) -> None:
         await self._read_from_socket(Aa55WriteCommand(0x0700, 1))

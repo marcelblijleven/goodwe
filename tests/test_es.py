@@ -17,6 +17,7 @@ class EsMock(TestCase, ES):
         ES.__init__(self, "localhost", 8899)
         self.sensor_map = {s.id_: s.unit for s in self.sensors()}
         self._mock_responses = {}
+        self.requests = []
 
     def mock_response(self, command: ProtocolCommand, filename: str):
         self._mock_responses[command] = filename
@@ -35,6 +36,7 @@ class EsMock(TestCase, ES):
                 return ProtocolResponse(response, command)
         else:
             self.request = command.request
+            self.requests.append(command.request.hex())
             return ProtocolResponse(bytes.fromhex("010203040506070809"), command)
 
     def assertSensor(self, sensor, expected_value, expected_unit, data):
@@ -465,6 +467,56 @@ class GW5000S_BP_Test(EsMock):
         self.assertEqual('aa55c07f030206160104121e1902ad', self.request.hex())
 
 
+class GW5000S_BP_Windows_Test(EsMock):
+    """GW5000S-BP, firmware 05053 (ARM 3): Eco charge/discharge via battery windows.
+    Expected frames are the ones SolarGo sends (captured with PCAPdroid)."""
+
+    def __init__(self, methodName='runTest'):
+        EsMock.__init__(self, methodName)
+        self.mock_response(self._READ_DEVICE_VERSION_INFO, 'GW5000S-BP_device_info.hex')
+        self.mock_response(self._READ_DEVICE_SETTINGS_DATA, 'GW5000S-BP_settings_data.hex')
+
+    def setUp(self):
+        self.loop.run_until_complete(self.read_device_info())
+        self.requests = []
+
+    def test_device_info(self):
+        self.assertEqual('GW5000S-BP', self.model_name)
+        self.assertEqual('05053', self.firmware)
+        self.assertEqual(3, self.arm_version)
+        self.assertTrue(self._uses_battery_windows())
+
+    def test_read_battery_windows(self):
+        windows = self.loop.run_until_complete(self._read_battery_windows())
+        self.assertEqual((1, 30, 2, 30, 40), windows['charge'])
+        self.assertEqual((0, 0, 0, 0, 40), windows['discharge'])
+
+    def test_get_operation_mode(self):
+        # settings data has work mode Eco and a 01:30-02:30 charge window
+        self.assertEqual(OperationMode.ECO, self.loop.run_until_complete(self.get_operation_mode()))
+
+    def test_set_operation_mode_eco_charge(self):
+        self.loop.run_until_complete(self.set_operation_mode(OperationMode.ECO_CHARGE, 70, 90))
+        self.assertEqual(['aa55c07f032c050000173b46030a',  # charge 00:00-23:59 at 70%
+                          'aa55c07f032d050000000028029b',  # discharge window off, limit kept (40%)
+                          'aa55c07f03590103029e',          # work mode Eco
+                          'aa55c07f031d00025e'],           # apply
+                         self.requests)
+
+    def test_set_operation_mode_eco_discharge(self):
+        self.loop.run_until_complete(self.set_operation_mode(OperationMode.ECO_DISCHARGE, 50))
+        self.assertEqual(['aa55c07f032c050000000028029a',  # charge window off, power kept (40%)
+                          'aa55c07f032d050000173b3202f7',  # discharge 00:00-23:59 at 50%
+                          'aa55c07f03590103029e',
+                          'aa55c07f031d00025e'],
+                         self.requests)
+
+    def test_solargo_charge_window_frame(self):
+        # SolarGo saving a 23:30-05:30 window at 70% sends exactly this frame
+        self.loop.run_until_complete(self._set_limit_power_for_charge(23, 30, 5, 30, 70))
+        self.assertEqual(['aa55c07f032c05171e051e460310'], self.requests)
+
+
 class GW5048_ESA_Test(EsMock):
 
     def __init__(self, methodName='runTest'):
@@ -571,3 +623,4 @@ class GW6000_ES_20_Test(EsMock):
         self.assertEqual(0, self.dsp1_version)
         self.assertEqual(2, self.dsp2_version)
         self.assertEqual(0, self.arm_version)
+        self.assertFalse(self._uses_battery_windows())
