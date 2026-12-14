@@ -321,6 +321,24 @@ class TestUtils(TestCase):
         self.assertEqual("0:0-13:8 Sun,Mon,Tue,Wed,Thu,Fri,Sat 0W (SoC 0%) Off", testee.read(data).__str__())
         self.assertEqual(ScheduleType.PEAK_SHAVING, testee.schedule_type)
 
+    def test_enum_bitmap22(self):
+        testee = EnumBitmap22("", 0, 2, BMS_WARNING_CODES, "", None)
+
+        data = MockResponse("00000000")
+        self.assertEqual('', testee.read(data))
+
+        data = MockResponse("00000001")
+        self.assertEqual('Charging over-voltage 1', testee.read(data))
+
+        data = MockResponse("00000104")
+        self.assertEqual('Cell temperature high 1, Cell imbalance', testee.read(data))
+
+        data = MockResponse("00010000")
+        self.assertEqual('err16', testee.read(data))
+
+        data = MockResponse("00010001")
+        self.assertEqual('Charging over-voltage 1, err16', testee.read(data))
+
     def test_decode_bitmap(self):
         self.assertEqual('', decode_bitmap(0, ERROR_CODES))
         self.assertEqual('Utility Loss', decode_bitmap(512, ERROR_CODES))
