@@ -494,7 +494,7 @@ class EnumBitmap22(Sensor):
         raise NotImplementedError()
 
     def read(self, data: ProtocolResponse):
-        return decode_bitmap(read_bytes2(data, self.offset, 0) << 16 + read_bytes2(data, self._offsetL, 0),
+        return decode_bitmap((read_bytes2(data, self.offset, 0) << 16) | read_bytes2(data, self._offsetL, 0),
                              self._labels)
 
 

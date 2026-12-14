@@ -1650,7 +1650,7 @@ class GW29K9_ET_Test(EtMock):
         self.assertSensor("battery2_warning_l", 0, "", data)
         self.assertSensor("battery2_protocol", 288, "", data)
         self.assertSensor("battery2_error_h", 0, "", data)
-        self.assertSensor("battery2_error", "", "", data)
+        self.assertSensor("battery2_error", "Communication failure 2", "", data)
         self.assertSensor("battery2_warning_h", 0, "", data)
         self.assertSensor("battery2_warning", "", "", data)
         self.assertSensor("battery2_sw_version", 0, "", data)
