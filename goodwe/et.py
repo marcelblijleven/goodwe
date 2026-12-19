@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 
 from .const import *
 from .exceptions import RequestFailedException, RequestRejectedException
@@ -926,10 +927,12 @@ class ET(Inverter):
         sensor: Sensor = self._get_sensor(sensor_id)
         if sensor:
             return await self._read_sensor(sensor)
-        if sensor_id.startswith("modbus"):
-            response = await self._read_from_socket(
-                self._read_command(int(sensor_id[7:]), 1)
-            )
+        match = re.fullmatch(r"modbus_?([0-9]+)", sensor_id)
+        if match:
+            address = int(match.group(1))
+            if address > 0xFFFF:
+                raise ValueError(f'Invalid Modbus address "{address}"')
+            response = await self._read_from_socket(self._read_command(address, 1))
             return int.from_bytes(response.read(2), byteorder="big", signed=True)
         raise ValueError(f'Unknown sensor "{sensor_id}"')
 
