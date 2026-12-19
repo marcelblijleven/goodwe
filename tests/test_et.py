@@ -1,13 +1,35 @@
 import asyncio
 import os
 from datetime import datetime
-from unittest import TestCase
+from unittest import IsolatedAsyncioTestCase, TestCase
+from unittest.mock import patch
 
 from goodwe.et import ET
 from goodwe.exceptions import RequestRejectedException, RequestFailedException
 from goodwe.inverter import OperationMode
 from goodwe.modbus import ILLEGAL_DATA_ADDRESS
-from goodwe.protocol import ModbusRtuReadCommand, ProtocolCommand, ProtocolResponse
+from goodwe.protocol import ModbusRtuReadCommand, ModbusTcpReadCommand, ProtocolCommand, ProtocolResponse
+
+
+class TestModbusSensor(IsolatedAsyncioTestCase):
+    async def test_read_register(self):
+        for port, command in ((502, ModbusTcpReadCommand), (8899, ModbusRtuReadCommand)):
+            inverter = ET("localhost", port)
+            for sensor_id in ("modbus35303", "modbus_35303"):
+                with self.subTest(port=port, sensor_id=sensor_id):
+                    with patch.object(inverter, "_read_from_socket") as read:
+                        read.return_value = ProtocolResponse(b"\x00\x04", None)
+                        self.assertEqual(4, await inverter.read_sensor(sensor_id))
+                        read.assert_awaited_once_with(command(0xF7, 35303, 1))
+
+    async def test_invalid_register(self):
+        inverter = ET("localhost", 502)
+        with patch.object(inverter, "_read_from_socket") as read:
+            read.return_value = ProtocolResponse(b"\x00\x04", None)
+            for sensor_id in ("modbus", "modbus_", "modbus-1", "modbus__1", "modbus65536"):
+                with self.subTest(sensor_id=sensor_id), self.assertRaises(ValueError):
+                    await inverter.read_sensor(sensor_id)
+            read.assert_not_awaited()
 
 
 class EtMock(TestCase, ET):
