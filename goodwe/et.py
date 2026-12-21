@@ -8,7 +8,7 @@ from .const import *
 from .exceptions import RequestFailedException, RequestRejectedException
 from .inverter import EMSMode, Inverter, OperationMode, SensorKind as Kind
 from .modbus import ILLEGAL_DATA_ADDRESS
-from .model import is_2_battery, is_4_mppt, is_745_platform, is_single_phase
+from .model import is_2_battery, is_3_mppt, is_4_mppt, is_745_platform, is_single_phase
 from .protocol import ProtocolCommand
 from .sensor import *
 
@@ -762,8 +762,13 @@ class ET(Inverter):
         self.firmware = self._decode(response[42:54])  # 35021 - 35027
         self.arm_firmware = self._decode(response[54:66])  # 35027 - 35032
 
-        if not is_4_mppt(self) and self.rated_power < 15000:
+        if is_4_mppt(self) or self.rated_power >= 15000:
+            pass
+        elif is_3_mppt(self):
             # This inverter does not have 4 MPPTs or PV strings
+            self._sensors = tuple(filter(lambda s: not ("pv4" in s.id_), self._sensors))
+        else:
+            # This inverter does not have 3 or 4 MPPTs or PV strings
             self._sensors = tuple(filter(lambda s: not ("pv4" in s.id_), self._sensors))
             self._sensors = tuple(filter(lambda s: not ("pv3" in s.id_), self._sensors))
 

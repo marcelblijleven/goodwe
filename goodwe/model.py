@@ -118,11 +118,17 @@ def is_single_phase(inverter: Inverter) -> bool:
 
 
 def is_3_mppt(inverter: Inverter) -> bool:
-    return any(model in inverter.serial_number for model in MPPT3_MODELS)
+    return any(
+        model in inverter.serial_number or model in (inverter.model_name or "")
+        for model in MPPT3_MODELS
+    )
 
 
 def is_4_mppt(inverter: Inverter) -> bool:
-    return any(model in inverter.serial_number for model in MPPT4_MODELS)
+    return any(
+        model in inverter.serial_number or model in (inverter.model_name or "")
+        for model in MPPT4_MODELS
+    )
 
 
 def is_2_battery(inverter: Inverter) -> bool:
