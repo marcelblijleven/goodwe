@@ -32,6 +32,7 @@ PLATFORM_745_HV_MODELS = (
     "URB",
     "EBR",
     "NAH",  # ESA/EHA-G20
+    "NBG",  # ETA-G20
 )
 PLATFORM_753_MODELS = ("AES", "HHI", "ABP", "EHB", "HSB", "HUA", "CUA")
 
@@ -106,6 +107,7 @@ MPPT3_MODELS = (
     "GW10K-ET20",
     "GW12K-ET20",
     "GW15K-ET20",
+    "NBG",  # ETA-G20
 )
 
 MPPT4_MODELS = ("DTB", "KMT", "HSB", "EHB", "GW8K-EHA-G20", "GW10K-EHA-G20")
