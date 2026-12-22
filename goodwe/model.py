@@ -32,6 +32,7 @@ PLATFORM_745_HV_MODELS = (
     "URB",
     "EBR",
     "NAH",  # ESA/EHA-G20
+    "NBG",  # ETA-G20
 )
 PLATFORM_753_MODELS = ("AES", "HHI", "ABP", "EHB", "HSB", "HUA", "CUA")
 
@@ -106,6 +107,7 @@ MPPT3_MODELS = (
     "GW10K-ET20",
     "GW12K-ET20",
     "GW15K-ET20",
+    "NBG",  # ETA-G20
 )
 
 MPPT4_MODELS = ("DTB", "KMT", "HSB", "EHB", "GW8K-EHA-G20", "GW10K-EHA-G20")
@@ -118,11 +120,17 @@ def is_single_phase(inverter: Inverter) -> bool:
 
 
 def is_3_mppt(inverter: Inverter) -> bool:
-    return any(model in inverter.serial_number for model in MPPT3_MODELS)
+    return any(
+        model in inverter.serial_number or model in (inverter.model_name or "")
+        for model in MPPT3_MODELS
+    )
 
 
 def is_4_mppt(inverter: Inverter) -> bool:
-    return any(model in inverter.serial_number for model in MPPT4_MODELS)
+    return any(
+        model in inverter.serial_number or model in (inverter.model_name or "")
+        for model in MPPT4_MODELS
+    )
 
 
 def is_2_battery(inverter: Inverter) -> bool:
