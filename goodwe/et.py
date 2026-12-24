@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 
+from .alarm import AlarmRecord
 from .const import *
 from .exceptions import RequestFailedException, RequestRejectedException
 from .inverter import EMSMode, Inverter, OperationMode, SensorKind as Kind
@@ -712,6 +713,7 @@ class ET(Inverter):
         self._READ_BATTERY2_INFO: ProtocolCommand = self._read_command(0x9858, 0x0016)
         self._READ_BATTERY2_INFO_EXTENDED = self._read_command(0x89BE, 0x06)
         self._READ_MPPT_DATA: ProtocolCommand = self._read_command(0x89E5, 0x3D)
+        self._READ_ALARM_PAGE: ProtocolCommand = self._read_command(55000, 67)
         self._has_eco_mode_v2: bool = True
         self._has_peak_shaving: bool = True
         self._has_battery: bool = True
@@ -997,6 +999,61 @@ class ET(Inverter):
                 logger.exception("Error reading setting %s.", setting.id_)
                 data[setting.id_] = None
         return data
+
+    async def _read_alarm_page(self, page: int) -> list[AlarmRecord]:
+        """Select and read one page of the alarm log, answer its records in the stored order"""
+        received = None
+        # The answer may belong to another page (late response, or another client selecting pages)
+        for _ in range(3):
+            await self._read_from_socket(self._write_command(47016, page))
+            response = await self._read_from_socket(self._READ_ALARM_PAGE)
+            data = response.response_data()
+            received = int.from_bytes(data[2:4], "big")
+            if received == page:
+                records = (AlarmRecord.from_et_bytes(data[i : i + 16]) for i in range(4, 132, 16))
+                return [r for r in records if r]
+            logger.debug("Alarm log page %d received, expected %d.", received, page)
+        raise RequestFailedException(f"Alarm log page {received} received, expected {page}")
+
+    async def read_alarms(self, limit: int | None = None) -> list[AlarmRecord]:
+        # The alarm log is a ring buffer of pages, 8 records of 16 bytes each.
+        # Register 47016 selects the page to read, registers 55000-55066 hold
+        # [page count][page index][8 records][index of the page with the newest record].
+        if limit is not None and limit < 1:
+            raise ValueError("limit must be at least 1")
+
+        def is_older(record: AlarmRecord, than: AlarmRecord) -> bool:
+            # ids are 16 bit sequence numbers, they overflow back to 0
+            return 0 < (than.id - record.id) & 0xFFFF < 0x8000
+
+        response = await self._read_from_socket(self._READ_ALARM_PAGE)
+        data = response.response_data()
+        page_count = int.from_bytes(data[0:2], "big")
+        newest_page = int.from_bytes(data[132:134], "big")
+
+        result: list[AlarmRecord] = []
+        oldest: list[AlarmRecord] = []
+        for i in range(page_count):
+            records = await self._read_alarm_page((newest_page - i) % page_count)
+            if not records:
+                break
+            if i == 0:
+                # The rest of the newest page may still hold the oldest records, not overwritten yet
+                split = 1
+                while split < len(records) and is_older(records[split - 1], records[split]):
+                    split += 1
+                records, oldest = records[:split], records[split:]
+            for record in reversed(records):
+                # Not older than the previous one, i.e. written while the log was being read
+                if result and not is_older(record, result[-1]):
+                    break
+                result.append(record)
+                if len(result) == limit:
+                    return result
+        for record in reversed(oldest):
+            if is_older(record, result[-1]):
+                result.append(record)
+        return result[:limit]
 
     async def get_grid_export_limit(self) -> int:
         return await self.read_setting("grid_export_limit")
